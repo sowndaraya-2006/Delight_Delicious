@@ -1,0 +1,73 @@
+from flask import Flask, render_template, request, jsonify
+import razorpay
+
+app = Flask(__name__)
+
+# Razorpay client
+razorpay_client = razorpay.Client(auth=("YOUR_KEY_ID", "YOUR_KEY_SECRET"))
+
+# ----------------------------
+# Home Page
+# ----------------------------
+@app.route('/', methods=['GET', 'POST'])
+def index():
+    return render_template("index.html", menu=ice_cream_menu, reviews=reviews)
+
+
+# ----------------------------
+# Payment Page (Combined GET and POST)
+# ----------------------------
+@app.route('/payment', methods=['GET', 'POST'])
+def payment():
+    total = None
+    flavor = ""
+    qty = 0
+    order_id = None
+
+    if request.method == 'POST':
+        if 'flavor' in request.form:  # Order form
+            flavor = request.form['flavor']
+            qty = int(request.form['qty'])
+            for item in ice_cream_menu:
+                if item['flavor'] == flavor:
+                    total = item['price'] * qty
+                    break
+
+            if total:
+                # Create Razorpay Order (amount in paise)
+                order = razorpay_client.order.create(dict(
+                    amount=total * 100,
+                    currency="INR",
+                    payment_capture=1
+                ))
+                order_id = order['id']
+
+    return render_template("payment.html",
+                           menu=ice_cream_menu,
+                           total=total,
+                           flavor=flavor,
+                           qty=qty,
+                           order_id=order_id)
+
+
+# ----------------------------
+# Razorpay Signature Verification
+# ----------------------------
+@app.route('/verify', methods=['POST'])
+def verify():
+    data = request.get_json()
+    params_dict = {
+        'razorpay_order_id': data['razorpay_order_id'],
+        'razorpay_payment_id': data['razorpay_payment_id'],
+        'razorpay_signature': data['razorpay_signature']
+    }
+
+    try:
+        razorpay_client.utility.verify_payment_signature(params_dict)
+        return jsonify({'status': 'Payment Verified ✅'})
+    except:
+        return jsonify({'status': 'Verification Failed ❌'})
+
+
+if __name__ == '__main__':
+    app.run(debug=True)
